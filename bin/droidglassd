@@ -18,8 +18,28 @@ log() {
   echo "[droidglassd $(date +'%H:%M:%S')] $*"
 }
 
+MIRROR_PIDFILE="${XDG_RUNTIME_DIR:-/tmp}/droidglass-mirror.pid"
+
+# The mirror window this plugin owns, matched by the PID droidglass recorded in
+# its mirror pidfile. Matching on class or title alone finds any other scrcpy
+# session the user may have open, and the daemon would then move that window.
 get_scrcpy_address() {
-  hyprctl clients -j 2>/dev/null | jq -r '.[] | select(.class=="scrcpy" or .title=="droidglass") | .address' | head -1
+  local pid addr cmdline
+  if [[ -f "$MIRROR_PIDFILE" ]]; then
+    pid=$(<"$MIRROR_PIDFILE")
+    if [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]]; then
+      cmdline=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)
+      if [[ -n "$cmdline" ]] && grep -Fxq -- "droidglass" <<<"$cmdline"; then
+        addr=$(hyprctl clients -j 2>/dev/null \
+          | jq -r --argjson pid "$pid" '.[] | select(.pid == $pid) | .address' | head -1)
+        if [[ -n "$addr" ]]; then printf '%s' "$addr"; return 0; fi
+      fi
+    fi
+  fi
+  # Fallback only for a window that is unmistakably ours: BOTH our class and our
+  # title, never either one on its own.
+  hyprctl clients -j 2>/dev/null \
+    | jq -r '.[] | select(.class=="scrcpy" and .title=="droidglass") | .address' | head -1
 }
 
 get_active_workspace() {
