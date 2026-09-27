@@ -125,37 +125,31 @@ mirror_pid_is_ours() {
   tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fxq -- "droidglass" || return 1
 }
 
-# The window belonging to *this* mirror, matched by the PID we launched and
-# recorded. Matching on class or title alone finds any other scrcpy session the
-# user may have open, and then `show`/`hide` would move that unrelated window.
+# The window belonging to *this* mirror, matched solely by the PID we launched and
+# recorded. There is deliberately no class/title fallback: any other scrcpy
+# session can carry the same class and even the same title, and then `show`/`hide`
+# would move a window this plugin did not start. If the PID is absent or stale we
+# report nothing and the caller leaves windows alone.
 mirror_window_addr() {
   local pid addr
-  if [[ -f "$MIRROR_PIDFILE" ]]; then
-    pid=$(<"$MIRROR_PIDFILE")
-    if mirror_pid_is_ours "$pid"; then
-      addr=$(hyprctl clients -j 2>/dev/null \
-        | jq -r --argjson pid "$pid" '.[] | select(.pid == $pid) | .address' | head -1)
-      if [[ -n "$addr" ]]; then printf '%s' "$addr"; return 0; fi
-    fi
-  fi
-  # Fallback only for a window that is unmistakably ours: BOTH our class and our
-  # title, never either one on its own.
-  hyprctl clients -j 2>/dev/null \
-    | jq -r '.[] | select(.class=="scrcpy" and .title=="droidglass") | .address' | head -1
+  [[ -f "$MIRROR_PIDFILE" ]] || return 1
+  pid=$(<"$MIRROR_PIDFILE")
+  mirror_pid_is_ours "$pid" || return 1
+  addr=$(hyprctl clients -j 2>/dev/null \
+    | jq -r --argjson pid "$pid" '.[] | select(.pid == $pid) | .address' | head -1)
+  [[ -n "$addr" ]] || return 1
+  printf '%s' "$addr"
 }
 
 mirror_window_ws() {
   local pid ws
-  if [[ -f "$MIRROR_PIDFILE" ]]; then
-    pid=$(<"$MIRROR_PIDFILE")
-    if mirror_pid_is_ours "$pid"; then
-      ws=$(hyprctl clients -j 2>/dev/null \
-        | jq -r --argjson pid "$pid" '.[] | select(.pid == $pid) | .workspace.name' | head -1)
-      if [[ -n "$ws" ]]; then printf '%s' "$ws"; return 0; fi
-    fi
-  fi
-  hyprctl clients -j 2>/dev/null \
-    | jq -r '.[] | select(.class=="scrcpy" and .title=="droidglass") | .workspace.name' | head -1
+  [[ -f "$MIRROR_PIDFILE" ]] || return 1
+  pid=$(<"$MIRROR_PIDFILE")
+  mirror_pid_is_ours "$pid" || return 1
+  ws=$(hyprctl clients -j 2>/dev/null \
+    | jq -r --argjson pid "$pid" '.[] | select(.pid == $pid) | .workspace.name' | head -1)
+  [[ -n "$ws" ]] || return 1
+  printf '%s' "$ws"
 }
 
 mirror_stop() {
@@ -201,12 +195,11 @@ case "${1:-help}" in
     if [[ ! -f "$MIRROR_PIDFILE" ]] || ! mirror_pid_is_ours "$(<"$MIRROR_PIDFILE")"; then
       exec "$0" mirror
     fi
-    addr=$(mirror_window_addr)
-    if [[ -z "$addr" ]]; then
+    if ! addr=$(mirror_window_addr); then
       echo "droidglass: no DroidGlass mirror window found to move" >&2
       exit 1
     fi
-    ws=$(mirror_window_ws)
+    ws=$(mirror_window_ws) || ws=""
     if [[ "$ws" == special:phone* ]]; then
       cur=$(hyprctl activeworkspace -j 2>/dev/null | jq -r .name)
       hyprctl dispatch "hl.dsp.window.move({ workspace = \"$cur\", window = \"address:$addr\" })" >/dev/null 2>&1 || \
@@ -220,7 +213,7 @@ case "${1:-help}" in
     ;;
 
   hide)
-    addr=$(mirror_window_addr)
+    addr=$(mirror_window_addr) || addr=""
     if [[ -n "$addr" ]]; then
       hyprctl dispatch "hl.dsp.window.move({ workspace = \"special:phone\", window = \"address:$addr\", silent = true })" >/dev/null 2>&1 || \
         hyprctl dispatch movetoworkspacesilent "special:phone,address:$addr" >/dev/null 2>&1 || true
