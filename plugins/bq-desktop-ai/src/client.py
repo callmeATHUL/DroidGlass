@@ -20,7 +20,7 @@ class BqClient:
     def client(self):
         if bigquery is None:
             raise RuntimeError(
-                "google-cloud-bigquery package not installed. Run: pip install -r requirements.txt"
+                "google-cloud-bigquery is not installed. See the dependency list in this plugin's requirements.txt"
             )
         if self._client is None:
             self._client = bigquery.Client(project=self.project_id, location=self.location)
@@ -34,7 +34,7 @@ class BqClient:
                 "bytes_scanned": 0,
                 "mb_scanned": 0,
                 "gb_scanned": 0,
-                "error": "google-cloud-bigquery not installed (pip install -r requirements.txt)",
+                "error": "google-cloud-bigquery is not installed; see this plugin's requirements.txt",
             }
         try:
             job_config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
