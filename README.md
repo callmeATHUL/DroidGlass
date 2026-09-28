@@ -29,14 +29,19 @@ See [docs/INSTALL.md](docs/INSTALL.md) and [docs/BQ_AI.md](docs/BQ_AI.md) for fu
 # 1. Install and enable the Omarchy plugin
 omarchy plugin add https://github.com/callmeATHUL/DroidGlass --enable
 
-# 2. Optional: install the CLI wrappers globally
-install -m755 bin/droidglass bin/droidglassd bin/droidglass-clip bin/bq-ai ~/.local/bin/
-ln -sf ~/.local/bin/droidglass ~/.local/bin/phone
-ln -sf ~/.local/bin/droidglass-clip ~/.local/bin/phone-clip
+# 2. Optional: use the bundled CLI from your shell.
+#    Nothing is copied into ~/.local/bin (or anywhere shared). Put the plugin's
+#    own bin/ on PATH instead, by adding this line to ~/.bashrc or ~/.zshrc:
+export PATH="$HOME/.config/omarchy/plugins/droidglass.mirror/bin:$PATH"
+#    bin/ already ships droidglass, droidglassd, droidglass-clip, bq-ai and the
+#    phone / phone-clip compatibility aliases, and each resolves its own
+#    directory, so no symlinks or copies are needed.
 
-# 3. Add Hyprland window rules & keybindings
-cat hypr/phone-mirror.lua >> ~/.config/hypr/hyprland.lua
-cat hypr/bq-ai.lua >> ~/.config/hypr/hyprland.lua
+# 3. Add Hyprland window rules & keybindings (skipped if already present)
+grep -qF 'DroidGlass Hyprland Window Rules' ~/.config/hypr/hyprland.lua 2>/dev/null \
+  || cat hypr/phone-mirror.lua >> ~/.config/hypr/hyprland.lua
+grep -qF 'bq-desktop-ai' ~/.config/hypr/hyprland.lua 2>/dev/null \
+  || cat hypr/bq-ai.lua >> ~/.config/hypr/hyprland.lua
 hyprctl reload
 
 # 4. Start state daemon (optional)
@@ -54,13 +59,25 @@ Disable and remove the plugin with Omarchy, then remove only the optional CLI
 files if you installed them:
 
 ```bash
-~/.config/omarchy/plugins/droidglass.mirror/bin/droidglass daemon stop
+PLUGIN="$HOME/.config/omarchy/plugins/droidglass.mirror"
+
+# 1. Stop the daemon
+"$PLUGIN/bin/droidglass" daemon stop
+
+# 2. If you followed older instructions that copied the wrappers into
+#    ~/.local/bin, remove only the DroidGlass-owned files. The script checks each
+#    file and reports anything that is not ours instead of deleting it:
+"$PLUGIN/bin/droidglass-uninstall-cli"
+
+# 3. Remove the plugin
 omarchy plugin disable droidglass.mirror
 omarchy plugin remove droidglass.mirror --yes
-rm -f ~/.local/bin/droidglass ~/.local/bin/droidglassd \
-  ~/.local/bin/droidglass-clip ~/.local/bin/bq-ai \
-  ~/.local/bin/phone ~/.local/bin/phone-clip
 ```
+
+Step 2 is only needed for older installs — the current instructions add the
+plugin's `bin/` to `PATH` and copy nothing, so there are no stray files to clean
+up. Remove the `PATH` line you added, and any DroidGlass lines in
+`~/.config/hypr/hyprland.lua`, if you no longer want them.
 
 If you added the rules or keybindings manually, remove those DroidGlass lines
 from your user-owned Hyprland configuration before reloading it. The plugin

@@ -33,12 +33,18 @@ sudo pacman -S wl-clipboard
 
 ## 3. Install DroidGlass
 
-### A. Install CLI Binaries
+### A. Make the CLI Available (Optional)
+
+Nothing is copied into a shared directory. Add the plugin's own `bin/` to your
+`PATH`; every wrapper resolves its own location, and `phone` / `phone-clip` are
+already included alongside `droidglass`, `droidglassd`, `droidglass-clip` and
+`bq-ai`:
+
 ```bash
-install -m755 bin/droidglass bin/droidglassd bin/droidglass-clip ~/.local/bin/
-# Create compatibility links for 'phone' and 'phone-clip'
-ln -sf ~/.local/bin/droidglass ~/.local/bin/phone
-ln -sf ~/.local/bin/droidglass-clip ~/.local/bin/phone-clip
+# For this shell session only:
+export PATH="$HOME/.config/omarchy/plugins/droidglass.mirror/bin:$PATH"
+
+# To keep it, add that same line to ~/.bashrc or ~/.zshrc.
 ```
 
 ### B. Configure Hyprland Window Rules
@@ -63,13 +69,17 @@ omarchy plugin disable droidglass.mirror
 omarchy plugin remove droidglass.mirror --yes
 ```
 
-If you installed the optional global CLI wrappers, remove only those files:
+If you followed older instructions that copied the wrappers into `~/.local/bin`,
+remove only the DroidGlass-owned files. The script checks each path — symlink into
+the plugin, symlink to another wrapper, or a file naming droidglass — and reports
+anything else instead of deleting it:
 
 ```bash
-rm -f ~/.local/bin/droidglass ~/.local/bin/droidglassd \
-  ~/.local/bin/droidglass-clip ~/.local/bin/bq-ai \
-  ~/.local/bin/phone ~/.local/bin/phone-clip
+"$HOME/.config/omarchy/plugins/droidglass.mirror/bin/droidglass-uninstall-cli"
 ```
+
+The current instructions copy nothing into `~/.local/bin`, so a fresh install has
+no such files to remove.
 
 ---
 

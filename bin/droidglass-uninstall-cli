@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# droidglass-uninstall-cli — remove DroidGlass's optional CLI wrappers from a bin
+# directory, touching nothing that is not ours.
+#
+#   droidglass-uninstall-cli [bindir]     (default: ~/.local/bin)
+#
+# Older instructions told you to copy the wrappers into ~/.local/bin with
+# `install -m755 ...`. This script undoes that safely. A file is treated as ours
+# only when it is:
+#   - a symlink pointing into this plugin's bin/, or
+#   - a symlink whose target is another DroidGlass wrapper, or
+#   - a regular file whose contents name droidglass.
+# Everything else is reported and left in place, so an unrelated `phone` or
+# `droidglass` you own is never deleted.
+set -euo pipefail
+
+PLUGIN_BIN="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
+TARGET="${1:-${HOME}/.local/bin}"
+
+known=(droidglass droidglassd droidglass-clip bq-ai phone phone-clip)
+
+is_ours() {
+  local p="$1" t base k
+  if [[ -L "$p" ]]; then
+    t="$(readlink -f "$p" 2>/dev/null || true)"
+    [[ -n "$t" && "$t" == "$PLUGIN_BIN"/* ]] && return 0
+    base="$(basename "${t:-}")"
+    for k in "${known[@]}"; do
+      [[ "$base" == "$k" ]] && return 0
+    done
+    return 1
+  fi
+  [[ -f "$p" ]] || return 1
+  grep -qiF -- droidglass "$p" 2>/dev/null
+}
+
+if [[ ! -d "$TARGET" ]]; then
+  echo "droidglass: $TARGET does not exist, nothing to do"
+  exit 0
+fi
+
+removed=0
+skipped=0
+for name in "${known[@]}"; do
+  p="$TARGET/$name"
+  [[ -e "$p" || -L "$p" ]] || continue
+  if is_ours "$p"; then
+    rm -f "$p"
+    echo "removed $p"
+    removed=$((removed + 1))
+  else
+    echo "left in place (not a DroidGlass file): $p" >&2
+    skipped=$((skipped + 1))
+  fi
+done
+
+echo "droidglass: $removed removed, $skipped left in place"
