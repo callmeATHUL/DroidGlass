@@ -80,12 +80,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: github-models
-            model: github-models/openai/gpt-4o-mini
           - label: deepseek
             model: deepseek/deepseek-flash
           - label: openrouter-claude
-            model: openrouter/~anthropic/claude-sonnet-latest
+            model: openrouter/anthropic/claude-sonnet-4.6
+          - label: openrouter-deepseek
+            model: openrouter/deepseek/deepseek-chat
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,18 +106,11 @@ jobs:
           BASE_REF: ${{ github.base_ref || 'main' }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          if [[ "$MODEL" == github-models/* && -z "${GITHUB_TOKEN:-}" ]]; then
-            echo "GITHUB_TOKEN unavailable — skipping."; exit 0
-          fi
           if [[ "$MODEL" == deepseek/* && -z "${DEEPSEEK_API_KEY:-}" ]]; then
             echo "DEEPSEEK_API_KEY not set — skipping."; exit 0
           fi
           if [[ "$MODEL" == openrouter/* && -z "${OPENROUTER_API_KEY:-}" ]]; then
             echo "OPENROUTER_API_KEY not set — skipping."; exit 0
-          fi
-
-          if [[ "$MODEL" == github-models/* ]]; then
-            export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","provider":{"github-models":{"npm":"@ai-sdk/openai-compatible","name":"GitHub Models","options":{"baseURL":"https://models.github.ai/inference","apiKey":"{env:GITHUB_TOKEN}"},"models":{"openai/gpt-4o-mini":{"name":"GPT-4o mini"}}}}}'
           fi
 
           npm i -g opencode-ai@latest

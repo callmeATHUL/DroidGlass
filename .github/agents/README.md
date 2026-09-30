@@ -27,9 +27,9 @@ Project-wide rules live in `/AGENTS.md`.
 
 | Label | Model | Auth |
 |-------|-------|------|
-| `github-models` | `github-models/openai/gpt-4o-mini` | `GITHUB_TOKEN` + `models: read` (free) |
 | `deepseek` | `deepseek/deepseek-flash` | secret `DEEPSEEK_API_KEY` |
-| `openrouter-claude` | `openrouter/~anthropic/claude-sonnet-latest` | secret `OPENROUTER_API_KEY` |
+| `openrouter-claude` | `openrouter/anthropic/claude-sonnet-4.6` | secret `OPENROUTER_API_KEY` |
+| `openrouter-deepseek` | `openrouter/deepseek/deepseek-chat` | secret `OPENROUTER_API_KEY` |
 
 A matrix entry whose key is absent is skipped (no failure). Set these as repo or
 org **Actions secrets**:
