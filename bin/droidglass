@@ -159,12 +159,13 @@ mirror_window_ws() {
 
 mirror_stop() {
   if [[ -f "$MIRROR_PIDFILE" ]]; then
-    local pid
+    local pid cmdline
     pid=$(<"$MIRROR_PIDFILE")
     if mirror_pid_is_ours "$pid"; then
-      # Re-validate immediately before killing to prevent PID reuse attacks
-      if [[ -r "/proc/$pid/cmdline" ]] && \
-          tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fxq -- "droidglass" || return 1; then
+      # Re-read cmdline immediately before signaling to shrink the window in
+      # which the PID could be recycled to an unrelated process.
+      cmdline=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)
+      if [[ "$cmdline" == *"droidglass"* ]]; then
         kill "$pid" 2>/dev/null || true
       else
         echo "droidglass: refusing to signal an unrelated or stale mirror PID ($pid)" >&2
