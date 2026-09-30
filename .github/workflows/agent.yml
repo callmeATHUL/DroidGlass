@@ -71,11 +71,21 @@ jobs:
             --log-opts "origin/${{ github.base_ref }}..HEAD"
 
   ai-review:
-    name: AI review
+    name: AI review (${{ matrix.label }})
     if: |
       github.event_name == 'pull_request' ||
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent'))
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: github-models
+            model: github-models/openai/gpt-4o-mini
+          - label: deepseek
+            model: deepseek/deepseek-flash
+          - label: openrouter-claude
+            model: openrouter/~anthropic/claude-sonnet-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,20 +97,27 @@ jobs:
 
       - name: Review
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL: ${{ matrix.model }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref || 'main' }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          if [[ -n "${OPENCODE_API_KEY:-}" ]]; then
-            export ANTHROPIC_API_KEY="$OPENCODE_API_KEY"
-            MODEL="${OPENCODE_MODEL:-anthropic/claude-sonnet-4-6}"
-          else
+          if [[ "$MODEL" == github-models/* && -z "${GITHUB_TOKEN:-}" ]]; then
+            echo "GITHUB_TOKEN unavailable — skipping."; exit 0
+          fi
+          if [[ "$MODEL" == deepseek/* && -z "${DEEPSEEK_API_KEY:-}" ]]; then
+            echo "DEEPSEEK_API_KEY not set — skipping."; exit 0
+          fi
+          if [[ "$MODEL" == openrouter/* && -z "${OPENROUTER_API_KEY:-}" ]]; then
+            echo "OPENROUTER_API_KEY not set — skipping."; exit 0
+          fi
+
+          if [[ "$MODEL" == github-models/* ]]; then
             export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","provider":{"github-models":{"npm":"@ai-sdk/openai-compatible","name":"GitHub Models","options":{"baseURL":"https://models.github.ai/inference","apiKey":"{env:GITHUB_TOKEN}"},"models":{"openai/gpt-4o-mini":{"name":"GPT-4o mini"}}}}}'
-            MODEL="github-models/openai/gpt-4o-mini"
           fi
 
           npm i -g opencode-ai@latest
@@ -108,7 +125,9 @@ jobs:
             gh pr checkout "$PR_NUMBER"
           fi
           git fetch --quiet origin "$BASE_REF"
-          DIFF=$(git diff "origin/$BASE_REF"...HEAD | head -c 60000)
+          # Redact bank/internal identifiers before anything leaves CI.
+          DIFF=$(git diff "origin/$BASE_REF"...HEAD | head -c 60000 \
+            | sed -E 's/soharinternational/EXAMPLEBANK/g; s/10\.153\.[0-9]+\.[0-9]+/<ip>/g')
 
           {
             cat .github/agents/reviewer.md
@@ -124,9 +143,7 @@ jobs:
           rc=0
           timeout 300 opencode run --model "$MODEL" --auto "$(cat prompt.txt)" >review.md 2>opencode.err || rc=$?
           if [[ -s opencode.err ]]; then
-            echo "----- opencode stderr -----"
-            cat opencode.err
-            echo "---------------------------"
+            echo "----- opencode stderr -----"; cat opencode.err; echo "---------------------------"
           fi
           if [[ $rc -eq 124 ]]; then
             printf '_AI review timed out after 300s._\n' > review.md
@@ -157,17 +174,14 @@ jobs:
 
       - name: Propose improvement
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL: ${{ vars.OPENCODE_MODEL || 'deepseek/deepseek-flash' }}
         run: |
-          if [[ -n "${OPENCODE_API_KEY:-}" ]]; then
-            export ANTHROPIC_API_KEY="$OPENCODE_API_KEY"
-            MODEL="${OPENCODE_MODEL:-anthropic/claude-sonnet-4-6}"
-          else
-            export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","provider":{"github-models":{"npm":"@ai-sdk/openai-compatible","name":"GitHub Models","options":{"baseURL":"https://models.github.ai/inference","apiKey":"{env:GITHUB_TOKEN}"},"models":{"openai/gpt-4o-mini":{"name":"GPT-4o mini"}}}}}'
-            MODEL="github-models/openai/gpt-4o-mini"
+          if [[ -z "${DEEPSEEK_API_KEY:-}" && -z "${OPENROUTER_API_KEY:-}" ]]; then
+            echo "No provider key set — skipping."; exit 0
           fi
 
           npm i -g opencode-ai@latest
@@ -190,8 +204,7 @@ jobs:
           timeout 300 opencode run --model "$MODEL" --auto "$(cat prompt.txt)" >log.txt 2>opencode.err || rc=$?
           [[ -s opencode.err ]] && cat opencode.err
           if [[ $rc -eq 124 ]]; then
-            echo "opencode timed out after 300s"
-            exit 0
+            echo "opencode timed out after 300s"; exit 0
           fi
 
           if git diff --quiet; then

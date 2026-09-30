@@ -17,23 +17,38 @@ Project-wide rules live in `/AGENTS.md`.
 `.github/workflows/agent.yml`
 
 - **checks** (on `pull_request`) — runs `.github/scripts/agent-checks.sh`: `bash -n`, `shellcheck`, and security greps. Always runs; posts a report and fails the job on hard failures. No secrets needed.
-- **ai-review** (on `pull_request`, or a PR comment containing `@agent`) — runs the `reviewer` + `security-auditor` roles through opencode and posts the result.
+- **secrets** (on `pull_request`) — runs `gitleaks` against `.gitleaks.toml` on the PR diff. Fails on any bank/internal/secret pattern. No secrets needed.
+- **ai-review** (on `pull_request`, or a PR comment containing `@agent`) — runs the `reviewer` + `security-auditor` roles through opencode, in a **matrix** (one comment per model). The diff is redacted before it leaves CI.
 - **improve** (weekly, Mondays 06:00 UTC) — runs the `improver` role, and if it changes anything, opens a PR.
 
 ## Model / auth
 
-AI steps work out of the box with **GitHub Models** (free) using the workflow's
-`GITHUB_TOKEN` and the `models: read` permission — no secret required.
+`ai-review` runs a matrix — each model posts its own tagged comment:
 
-To use a different provider instead, set:
+| Label | Model | Auth |
+|-------|-------|------|
+| `github-models` | `github-models/openai/gpt-4o-mini` | `GITHUB_TOKEN` + `models: read` (free) |
+| `deepseek` | `deepseek/deepseek-flash` | secret `DEEPSEEK_API_KEY` |
+| `openrouter-claude` | `openrouter/~anthropic/claude-sonnet-latest` | secret `OPENROUTER_API_KEY` |
 
-- **Secret `OPENCODE_API_KEY`** — provider key (mapped to `ANTHROPIC_API_KEY`). If set, it overrides GitHub Models.
-- **Variable `OPENCODE_MODEL`** (optional) — e.g. `anthropic/claude-sonnet-4-6`. Used only when `OPENCODE_API_KEY` is set.
+A matrix entry whose key is absent is skipped (no failure). Set these as repo or
+org **Actions secrets**:
+
+- `DEEPSEEK_API_KEY`
+- `OPENROUTER_API_KEY`
+
+Optional:
+
+- **Variable `OPENCODE_MODEL`** — model for the weekly `improve` job (default `deepseek/deepseek-flash`).
+
+A redaction step (`sed`) strips `soharinternational*` and `10.153.x` from the
+diff before any prompt is sent to a provider.
 
 ## Local use
 
 ```bash
-bash .github/scripts/agent-checks.sh
+bash .github/scripts/agent-checks.sh                 # deterministic checks
+gitleaks detect --source . --config .gitleaks.toml --redact --no-git
 ```
 
-Exits non-zero on hard failures and prints the markdown report used in CI.
+Both exit non-zero on findings.
