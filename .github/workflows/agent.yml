@@ -12,6 +12,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
+  models: read
 
 concurrency:
   group: agent-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
@@ -64,16 +65,20 @@ jobs:
 
       - name: Review
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODEL: ${{ vars.OPENCODE_MODEL || 'anthropic/claude-sonnet-4-6' }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref || 'main' }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          if [[ -z "${ANTHROPIC_API_KEY:-}" ]]; then
-            echo "OPENCODE_API_KEY not set — skipping AI review."
-            exit 0
+          if [[ -n "${OPENCODE_API_KEY:-}" ]]; then
+            export ANTHROPIC_API_KEY="$OPENCODE_API_KEY"
+            MODEL="${OPENCODE_MODEL:-anthropic/claude-sonnet-4-6}"
+          else
+            export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","provider":{"github-models":{"npm":"@ai-sdk/openai-compatible","name":"GitHub Models","options":{"baseURL":"https://models.github.ai/inference","apiKey":"{env:GITHUB_TOKEN}"},"models":{"openai/gpt-4o-mini":{"name":"GPT-4o mini"}}}}}'
+            MODEL="github-models/openai/gpt-4o-mini"
           fi
 
           npm i -g opencode-ai@latest
@@ -97,7 +102,7 @@ jobs:
           opencode run --model "$MODEL" --auto "$(cat prompt.txt)" > review.md
 
           {
-            echo "🤖 **Agent — AI review**"
+            echo "🤖 **Agent — AI review** (\`$MODEL\`)"
             echo
             cat review.md
           } > out.md
@@ -119,13 +124,17 @@ jobs:
 
       - name: Propose improvement
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENCODE_MODEL: ${{ vars.OPENCODE_MODEL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODEL: ${{ vars.OPENCODE_MODEL || 'anthropic/claude-sonnet-4-6' }}
         run: |
-          if [[ -z "${ANTHROPIC_API_KEY:-}" ]]; then
-            echo "OPENCODE_API_KEY not set — skipping."
-            exit 0
+          if [[ -n "${OPENCODE_API_KEY:-}" ]]; then
+            export ANTHROPIC_API_KEY="$OPENCODE_API_KEY"
+            MODEL="${OPENCODE_MODEL:-anthropic/claude-sonnet-4-6}"
+          else
+            export OPENCODE_CONFIG_CONTENT='{"$schema":"https://opencode.ai/config.json","provider":{"github-models":{"npm":"@ai-sdk/openai-compatible","name":"GitHub Models","options":{"baseURL":"https://models.github.ai/inference","apiKey":"{env:GITHUB_TOKEN}"},"models":{"openai/gpt-4o-mini":{"name":"GPT-4o mini"}}}}}'
+            MODEL="github-models/openai/gpt-4o-mini"
           fi
 
           npm i -g opencode-ai@latest

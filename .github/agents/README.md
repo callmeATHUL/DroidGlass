@@ -17,15 +17,18 @@ Project-wide rules live in `/AGENTS.md`.
 `.github/workflows/agent.yml`
 
 - **checks** (on `pull_request`) — runs `.github/scripts/agent-checks.sh`: `bash -n`, `shellcheck`, and security greps. Always runs; posts a report and fails the job on hard failures. No secrets needed.
-- **ai-review** (on `pull_request`, or a PR comment containing `@agent`) — runs the `reviewer` + `security-auditor` roles through opencode and posts the result. Requires `OPENCODE_API_KEY`.
-- **improve** (weekly, Mondays 06:00 UTC) — runs the `improver` role, and if it changes anything, opens a PR. Requires `OPENCODE_API_KEY`.
+- **ai-review** (on `pull_request`, or a PR comment containing `@agent`) — runs the `reviewer` + `security-auditor` roles through opencode and posts the result.
+- **improve** (weekly, Mondays 06:00 UTC) — runs the `improver` role, and if it changes anything, opens a PR.
 
-## Setup
+## Model / auth
 
-Repository → Settings → Secrets and variables → Actions:
+AI steps work out of the box with **GitHub Models** (free) using the workflow's
+`GITHUB_TOKEN` and the `models: read` permission — no secret required.
 
-- **Secret `OPENCODE_API_KEY`** — provider key for opencode (mapped to `ANTHROPIC_API_KEY` in the workflow). Without it, `ai-review` and `improve` are skipped; `checks` still runs.
-- **Variable `OPENCODE_MODEL`** (optional) — e.g. `anthropic/claude-sonnet-4-6`. Defaults to that value.
+To use a different provider instead, set:
+
+- **Secret `OPENCODE_API_KEY`** — provider key (mapped to `ANTHROPIC_API_KEY`). If set, it overrides GitHub Models.
+- **Variable `OPENCODE_MODEL`** (optional) — e.g. `anthropic/claude-sonnet-4-6`. Used only when `OPENCODE_API_KEY` is set.
 
 ## Local use
 
