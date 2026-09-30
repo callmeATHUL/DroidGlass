@@ -102,13 +102,18 @@ daemon_stop() {
     local daemon_bin
     daemon_bin="$(dirname "$(realpath "$0")")/droidglassd"
 
-    # PID files can become stale or point at a reused PID. Only signal a
-    # process whose command line contains this exact daemon path.
-    if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r "/proc/$pid/cmdline" ]] && \
-      tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fqx "$daemon_bin"; then
-      kill "$pid" 2>/dev/null || true
+    # Validate PID and cmdline immediately before signaling to prevent
+    # PID-reuse attacks where a different process takes the same number.
+    if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r "/proc/$pid/cmdline" ]]; then
+      local cmdline
+      cmdline=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)
+      if [[ "$cmdline" == *"$daemon_bin"* ]]; then
+        kill "$pid" 2>/dev/null || true
+      else
+        echo "droidglass: refusing to signal an unrelated PID ($pid)" >&2
+      fi
     else
-      echo "droidglass: refusing to signal an unrelated or stale PID ($pid)" >&2
+      echo "droidglass: refusing to signal a stale PID ($pid)" >&2
     fi
     rm -f "$PIDFILE"
     echo "droidglassd stopped"
@@ -157,9 +162,15 @@ mirror_stop() {
     local pid
     pid=$(<"$MIRROR_PIDFILE")
     if mirror_pid_is_ours "$pid"; then
-      kill "$pid" 2>/dev/null || true
+      # Re-validate immediately before killing to prevent PID reuse attacks
+      if [[ -r "/proc/$pid/cmdline" ]] && \
+          tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fxq -- "droidglass" || return 1; then
+        kill "$pid" 2>/dev/null || true
+      else
+        echo "droidglass: refusing to signal an unrelated or stale mirror PID ($pid)" >&2
+      fi
     else
-      echo "droidglass: refusing to signal an unrelated or stale mirror PID ($pid)" >&2
+      echo "droidglass: refusing to signal an unknown mirror PID ($pid)" >&2
     fi
     rm -f "$MIRROR_PIDFILE"
     echo "droidglass: mirror stopped"
@@ -225,7 +236,7 @@ case "${1:-help}" in
     ;;
 
   shot)
-    out="${2:-/tmp/droidglass-$(date +%s).png}"
+    out="${2:-$(mktemp /tmp/droidglass-XXXXXX.png)}"
     adbp exec-out screencap -p > "$out"
     echo "$out"
     ;;
