@@ -1,0 +1,49 @@
+title = "DroidGlass / Sohar secret guard"
+
+# Blocks re-introduction of the bank/internal patterns that were purged.
+# Run: gitleaks detect --source . --config .gitleaks.toml --redact
+
+[[rules]]
+id = "sohar-bank-domain"
+description = "Sohar bank domain"
+regex = '''soharinternational\.(sa|com)'''
+tags = ["bank", "internal"]
+
+[[rules]]
+id = "internal-ip-10-153"
+description = "Internal 10.153.x address"
+regex = '''10\.153\.\d{1,3}\.\d{1,3}'''
+tags = ["internal", "network"]
+
+[[rules]]
+id = "ocir-credential"
+description = "OCIR registry credential"
+regex = '''(?i)ocir[_ -]?(token|password|pwd)\s*[:=]\s*['"]?[A-Za-z0-9+/=_!@#$%^&*().-]{12,}'''
+tags = ["oci", "token"]
+
+[[rules]]
+id = "esb-channel-password"
+description = "ESB channel password assignment"
+regex = '''(?i)(channel_?passw|esb_channel_pwd|middleware_channel_password)\s*[:=]\s*['"]?[A-Za-z0-9+/=]{12,}'''
+tags = ["bank", "password"]
+
+[[rules]]
+id = "oracle-connect-string"
+description = "Oracle JDBC connect string with internal host"
+regex = '''jdbc:oracle:thin:@//[A-Za-z0-9._-]+:\d{4}'''
+tags = ["bank", "database"]
+
+[allowlist]
+description = "Intentional placeholders and the SOAP XML namespace (part of the interface contract)"
+regexTarget = "line"
+regexes = [
+  '''BANK_DOMAIN''',
+  '''FINACLE_ESB_HOST''',
+  '''FINACLE_ESB_PATH''',
+  '''ORACLE_DB_HOST''',
+  '''ESB_VIP_HOST''',
+  '''INT_NET_''',
+  '''<REDACTED>''',
+  '''<masked>''',
+  '''http://www\.soharinternational\.com/esb/cdm''',
+]

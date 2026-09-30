@@ -48,6 +48,28 @@ jobs:
         if: steps.checks.outcome == 'failure'
         run: exit 1
 
+  secrets:
+    name: Secret scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          tag=$(curl -sSL https://api.github.com/repos/gitleaks/gitleaks/releases/latest | grep -oP '"tag_name":\s*"\K[^"]+')
+          ver=${tag#v}
+          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/${tag}/gitleaks_${ver}_linux_x64.tar.gz" | tar -xz
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan PR diff
+        run: |
+          gitleaks detect --source . --config .gitleaks.toml --redact --verbose \
+            --log-opts "origin/${{ github.base_ref }}..HEAD"
+
   ai-review:
     name: AI review
     if: |
