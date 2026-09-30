@@ -107,7 +107,7 @@ daemon_stop() {
     if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r "/proc/$pid/cmdline" ]]; then
       local cmdline
       cmdline=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)
-      if [[ "$cmdline" == *"$daemon_bin"* ]]; then
+      if grep -Fqx -- "$daemon_bin" <<<"$cmdline"; then
         kill "$pid" 2>/dev/null || true
       else
         echo "droidglass: refusing to signal an unrelated PID ($pid)" >&2
@@ -159,19 +159,14 @@ mirror_window_ws() {
 
 mirror_stop() {
   if [[ -f "$MIRROR_PIDFILE" ]]; then
-    local pid cmdline
+    local pid
     pid=$(<"$MIRROR_PIDFILE")
+    # Re-run the full identity check immediately before signaling to shrink the
+    # window in which the PID could be recycled to an unrelated process.
     if mirror_pid_is_ours "$pid"; then
-      # Re-read cmdline immediately before signaling to shrink the window in
-      # which the PID could be recycled to an unrelated process.
-      cmdline=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)
-      if [[ "$cmdline" == *"droidglass"* ]]; then
-        kill "$pid" 2>/dev/null || true
-      else
-        echo "droidglass: refusing to signal an unrelated or stale mirror PID ($pid)" >&2
-      fi
+      kill "$pid" 2>/dev/null || true
     else
-      echo "droidglass: refusing to signal an unknown mirror PID ($pid)" >&2
+      echo "droidglass: refusing to signal an unrelated or stale mirror PID ($pid)" >&2
     fi
     rm -f "$MIRROR_PIDFILE"
     echo "droidglass: mirror stopped"

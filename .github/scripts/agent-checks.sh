@@ -45,11 +45,20 @@ echo
 echo "### Security"
 predictable=$(grep -rnE '/tmp/[^ "]*\$\(date' bin/ 2>/dev/null | grep -v 'mktemp' || true)
 if [[ -n "$predictable" ]]; then
-  echo "- ❌ predictable temp path found:"
+  echo "- ❌ date-based predictable temp path found:"
   echo "$predictable" | sed 's/^/    /'
   fail=1
 else
-  echo "- ✅ no predictable temp paths (mktemp enforced)"
+  echo "- ✅ no date-based temp paths"
+fi
+
+fixedtmp=$(grep -rnE '>[[:space:]]*"?/tmp/[A-Za-z0-9._-]+' bin/ 2>/dev/null | grep -vE 'mktemp|\$' || true)
+if [[ -n "$fixedtmp" ]]; then
+  echo "- ❌ fixed /tmp redirection (use mktemp):"
+  echo "$fixedtmp" | sed 's/^/    /'
+  fail=1
+else
+  echo "- ✅ no fixed /tmp redirections"
 fi
 
 if grep -q 'mktemp' bin/droidglass 2>/dev/null; then

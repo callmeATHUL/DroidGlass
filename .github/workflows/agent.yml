@@ -9,10 +9,7 @@ on:
     - cron: "0 6 * * 1"
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  models: read
+  contents: read
 
 concurrency:
   group: agent-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
@@ -22,6 +19,9 @@ jobs:
   checks:
     name: Deterministic checks
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,10 +58,14 @@ jobs:
           fetch-depth: 0
 
       - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
         run: |
-          tag=$(curl -sSL https://api.github.com/repos/gitleaks/gitleaks/releases/latest | grep -oP '"tag_name":\s*"\K[^"]+')
-          ver=${tag#v}
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/${tag}/gitleaks_${ver}_linux_x64.tar.gz" | tar -xz
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -sSL -o gitleaks.tar.gz "${base}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSL -o checksums.txt "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep 'linux_x64.tar.gz' checksums.txt | sha256sum -c -
+          tar -xzf gitleaks.tar.gz
           sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
           gitleaks version
 
@@ -74,7 +78,10 @@ jobs:
     name: AI review (${{ matrix.label }})
     if: |
       github.event_name == 'pull_request' ||
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@agent'))
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && contains(github.event.comment.body, '@agent'))
+    permissions:
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -155,6 +162,9 @@ jobs:
   improve:
     name: Self-improvement
     if: github.event_name == 'schedule'
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
