@@ -28,8 +28,8 @@ Project-wide rules live in `/AGENTS.md`.
 | Label | Model | Auth |
 |-------|-------|------|
 | `deepseek` | `deepseek/deepseek-flash` | secret `DEEPSEEK_API_KEY` |
-| `openrouter-claude` | `openrouter/anthropic/claude-sonnet-4.6` | secret `OPENROUTER_API_KEY` |
-| `openrouter-deepseek` | `openrouter/deepseek/deepseek-chat` | secret `OPENROUTER_API_KEY` |
+| `openrouter-qwen` | `openrouter/qwen/qwen3.8-27b:free` | secret `OPENROUTER_API_KEY` (free model) |
+| `openrouter-nemotron` | `openrouter/nvidia/nemotron-3-super-120b-a12b:free` | secret `OPENROUTER_API_KEY` (free model) |
 
 A matrix entry whose key is absent is skipped (no failure). Set these as repo or
 org **Actions secrets**:

@@ -82,10 +82,10 @@ jobs:
         include:
           - label: deepseek
             model: deepseek/deepseek-flash
-          - label: openrouter-claude
-            model: openrouter/anthropic/claude-sonnet-4.6
-          - label: openrouter-deepseek
-            model: openrouter/deepseek/deepseek-chat
+          - label: openrouter-qwen
+            model: openrouter/qwen/qwen3.8-27b:free
+          - label: openrouter-nemotron
+            model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
     steps:
       - uses: actions/checkout@v4
         with:
