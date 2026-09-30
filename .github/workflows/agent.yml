@@ -99,7 +99,18 @@ jobs:
             echo '```'
           } > prompt.txt
 
-          opencode run --model "$MODEL" --auto "$(cat prompt.txt)" > review.md
+          rc=0
+          timeout 300 opencode run --model "$MODEL" --auto "$(cat prompt.txt)" >review.md 2>opencode.err || rc=$?
+          if [[ -s opencode.err ]]; then
+            echo "----- opencode stderr -----"
+            cat opencode.err
+            echo "---------------------------"
+          fi
+          if [[ $rc -eq 124 ]]; then
+            printf '_AI review timed out after 300s._\n' > review.md
+          elif [[ ! -s review.md ]]; then
+            printf '_AI review produced no output (exit %s)._\n' "$rc" > review.md
+          fi
 
           {
             echo "🤖 **Agent — AI review** (\`$MODEL\`)"
@@ -153,7 +164,13 @@ jobs:
             echo "Apply ONE small, safe improvement. If nothing is worth changing, output exactly: NO_CHANGE"
           } > prompt.txt
 
-          opencode run --model "$MODEL" --auto "$(cat prompt.txt)" > log.txt
+          rc=0
+          timeout 300 opencode run --model "$MODEL" --auto "$(cat prompt.txt)" >log.txt 2>opencode.err || rc=$?
+          [[ -s opencode.err ]] && cat opencode.err
+          if [[ $rc -eq 124 ]]; then
+            echo "opencode timed out after 300s"
+            exit 0
+          fi
 
           if git diff --quiet; then
             echo "No changes proposed."
