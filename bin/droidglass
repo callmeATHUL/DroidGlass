@@ -102,13 +102,18 @@ daemon_stop() {
     local daemon_bin
     daemon_bin="$(dirname "$(realpath "$0")")/droidglassd"
 
-    # PID files can become stale or point at a reused PID. Only signal a
-    # process whose command line contains this exact daemon path.
-    if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r "/proc/$pid/cmdline" ]] && \
-      tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fqx "$daemon_bin"; then
-      kill "$pid" 2>/dev/null || true
+    # Validate PID and cmdline immediately before signaling to prevent
+    # PID-reuse attacks where a different process takes the same number.
+    if [[ "$pid" =~ ^[0-9]+$ ]] && [[ -r "/proc/$pid/cmdline" ]]; then
+      local cmdline
+      cmdline=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null || true)
+      if grep -Fqx -- "$daemon_bin" <<<"$cmdline"; then
+        kill "$pid" 2>/dev/null || true
+      else
+        echo "droidglass: refusing to signal an unrelated PID ($pid)" >&2
+      fi
     else
-      echo "droidglass: refusing to signal an unrelated or stale PID ($pid)" >&2
+      echo "droidglass: refusing to signal a stale PID ($pid)" >&2
     fi
     rm -f "$PIDFILE"
     echo "droidglassd stopped"
@@ -156,6 +161,8 @@ mirror_stop() {
   if [[ -f "$MIRROR_PIDFILE" ]]; then
     local pid
     pid=$(<"$MIRROR_PIDFILE")
+    # Re-run the full identity check immediately before signaling to shrink the
+    # window in which the PID could be recycled to an unrelated process.
     if mirror_pid_is_ours "$pid"; then
       kill "$pid" 2>/dev/null || true
     else
@@ -225,7 +232,7 @@ case "${1:-help}" in
     ;;
 
   shot)
-    out="${2:-/tmp/droidglass-$(date +%s).png}"
+    out="${2:-$(mktemp /tmp/droidglass-XXXXXX.png)}"
     adbp exec-out screencap -p > "$out"
     echo "$out"
     ;;

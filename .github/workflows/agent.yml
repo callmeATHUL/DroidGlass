@@ -1,0 +1,226 @@
+name: Agent
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Deterministic checks
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Run checks
+        id: checks
+        continue-on-error: true
+        run: bash .github/scripts/agent-checks.sh | tee report.md
+
+      - name: Post report
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '🤖 **Agent — deterministic checks**\n\n' > body.md
+          cat report.md >> body.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file body.md
+
+      - name: Enforce
+        if: steps.checks.outcome == 'failure'
+        run: exit 1
+
+  secrets:
+    name: Secret scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          asset="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSL -o "$asset" "${base}/${asset}"
+          curl -sSL -o checksums.txt "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep "$asset" checksums.txt | sha256sum -c -
+          tar -xzf "$asset"
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan PR diff
+        run: |
+          gitleaks detect --source . --config .gitleaks.toml --redact --verbose \
+            --log-opts "origin/${{ github.base_ref }}..HEAD"
+
+  ai-review:
+    name: AI review (${{ matrix.label }})
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && contains(github.event.comment.body, '@agent'))
+    permissions:
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: deepseek
+            model: deepseek/deepseek-flash
+          - label: openrouter-qwen
+            model: openrouter/qwen/qwen3.8-27b:free
+          - label: openrouter-nemotron
+            model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Review
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL: ${{ matrix.model }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || 'main' }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          if [[ "$MODEL" == deepseek/* && -z "${DEEPSEEK_API_KEY:-}" ]]; then
+            echo "DEEPSEEK_API_KEY not set — skipping."; exit 0
+          fi
+          if [[ "$MODEL" == openrouter/* && -z "${OPENROUTER_API_KEY:-}" ]]; then
+            echo "OPENROUTER_API_KEY not set — skipping."; exit 0
+          fi
+
+          npm i -g opencode-ai@latest
+          if [[ "$EVENT_NAME" == "issue_comment" ]]; then
+            gh pr checkout "$PR_NUMBER"
+          fi
+          git fetch --quiet origin "$BASE_REF"
+          # Redact bank/internal identifiers before anything leaves CI.
+          DIFF=$(git diff "origin/$BASE_REF"...HEAD | head -c 60000 \
+            | sed -E 's/soharinternational/EXAMPLEBANK/g; s/10\.153\.[0-9]+\.[0-9]+/<ip>/g')
+
+          {
+            cat .github/agents/reviewer.md
+            echo
+            cat .github/agents/security-auditor.md
+            echo
+            echo "## Diff under review"
+            echo '```diff'
+            echo "$DIFF"
+            echo '```'
+          } > prompt.txt
+
+          rc=0
+          timeout 300 opencode run --model "$MODEL" --auto "$(cat prompt.txt)" >review.md 2>opencode.err || rc=$?
+          if [[ -s opencode.err ]]; then
+            echo "----- opencode stderr -----"; cat opencode.err; echo "---------------------------"
+          fi
+          if [[ $rc -eq 124 ]]; then
+            printf '_AI review timed out after 300s._\n' > review.md
+          elif [[ ! -s review.md ]]; then
+            printf '_AI review produced no output (exit %s)._\n' "$rc" > review.md
+          fi
+
+          {
+            echo "🤖 **Agent — AI review** (\`$MODEL\`)"
+            echo
+            cat review.md
+          } > out.md
+
+          gh pr comment "$PR_NUMBER" --body-file out.md
+
+  improve:
+    name: Self-improvement
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Propose improvement
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL: ${{ vars.OPENCODE_MODEL || 'deepseek/deepseek-flash' }}
+        run: |
+          if [[ -z "${DEEPSEEK_API_KEY:-}" && -z "${OPENROUTER_API_KEY:-}" ]]; then
+            echo "No provider key set — skipping."; exit 0
+          fi
+
+          npm i -g opencode-ai@latest
+          BRANCH="agent/improve-$(date +%Y%m%d)"
+          git checkout -b "$BRANCH"
+
+          {
+            cat .github/agents/improver.md
+            echo
+            echo "## Current repository"
+            git ls-files
+            echo
+            echo "## Recent commits"
+            git log --oneline -20
+            echo
+            echo "Apply ONE small, safe improvement. If nothing is worth changing, output exactly: NO_CHANGE"
+          } > prompt.txt
+
+          rc=0
+          timeout 300 opencode run --model "$MODEL" --auto "$(cat prompt.txt)" >log.txt 2>opencode.err || rc=$?
+          [[ -s opencode.err ]] && cat opencode.err
+          if [[ $rc -eq 124 ]]; then
+            echo "opencode timed out after 300s"; exit 0
+          fi
+
+          if git diff --quiet; then
+            echo "No changes proposed."
+            exit 0
+          fi
+
+          git config user.name "agent"
+          git config user.email "agent@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(agent): autonomous improvement $(date +%Y-%m-%d)"
+          git push -u origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "chore(agent): autonomous improvement $(date +%Y-%m-%d)" \
+            --body "Automated self-improvement proposal. Review before merging."
